@@ -124,7 +124,7 @@ void autonomous() {
     chassis.setPose(0, 0, 0);
 
 
-    slide.move_absolute(700, 127);
+    slide.move_absolute(600, 127);
     //first toggle
     chassis.turnToHeading(-40, 600);
     chassis.waitUntilDone();
@@ -143,9 +143,9 @@ void autonomous() {
     
     /*going to red goal to score preload*/
     // No minSpeed, so the robot fully settles at the pose instead of exiting while still moving
-    chassis.moveToPose(23, 14.8, 90, 1600, {.lead = 0.35,.maxSpeed=70});
+    chassis.moveToPose(23, 13.7, 90, 1600, {.lead = 0.35,.maxSpeed=70});
     chassis.waitUntilDone();
-
+    return;
     // // Square up to 90 degrees so the push below is straight
     // chassis.turnToHeading(90, 250);
     // chassis.waitUntilDone();
@@ -168,19 +168,18 @@ void autonomous() {
     //backing out of red goal after scoring preload
     chassis.moveToPoint(10, 15, 1500,{.forwards = false,.minSpeed=10});
     chassis.waitUntilDone();
-    return;
+    
     /*first ground pin*/
     // Face the pin. From (0, 15) to (17.4, 42.08) the heading is about 32.7°, not 37.8°
-    chassis.turnToHeading(48, 500);
+    chassis.turnToHeading(37, 500);
     chassis.waitUntilDone();
     
     // Drive fast to a point about 6" before the pin
-    chassis.moveToPoint(19, 32.9,2000,{.maxSpeed=60,.minSpeed=10});
+    chassis.moveToPoint(21, 31.3,2000,{.maxSpeed=60,.minSpeed=10});//20,29
     chassis.waitUntilDone();
     
     // Drive toward the first ground pin, slowing down as the distance sensor gets closer
-    grabPin(48,55);
-    
+    grabPin(37,55);
 
     // Only lift once the pin is gripped
     slide.move_absolute(3*360, 127);
