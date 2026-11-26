@@ -1,7 +1,7 @@
 {
   "py/object": "pros.conductor.project.Project",
   "py/state": {
-    "project_name": "test_10_1",
+    "project_name": "Skills_11_26",
     "target": "v5",
     "templates": {
       "LemLib": {
@@ -636,7 +636,8 @@
     },
     "upload_options": {
       "icon": "pros",
-      "slot": 8
+      "slot": 8,
+      "description": "Skills 11/26/26"
     },
     "use_early_access": false
   }

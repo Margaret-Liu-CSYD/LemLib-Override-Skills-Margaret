@@ -67,9 +67,9 @@ void competition_initialize() {}
  * timeout:       give up after this many ms
  */
 void grabPin(double targetHeading, double targetDist = 60, int timeout = 1500) {
-    const double kP = 0.25;          // speed per mm of distance left
+    const double kP = 0.5;          // speed per mm of distance left
     const double kD = 0.7;           // damps the speed if closing in too fast
-    const double maxSpeed = 25;      // speed when the pin is far away
+    const double maxSpeed = 40;      // speed when the pin is far away
     const double minSpeed = 12;      // lowest speed, so the robot doesn't stall
     const double headingKP = 2.0;    // keeps the robot driving straight
 
@@ -122,9 +122,12 @@ void autonomous() {
     
     /*toggling*/
     chassis.setPose(0, 0, 0);
+    // claw.set_value(true);
+    // pros::delay(200);
+    // grabPin(0, 50,1500);
+    // return;
 
-
-    slide.move_absolute(600, 127);
+    slide.move_absolute(500, 127);
     //first toggle
     chassis.turnToHeading(-40, 600);
     chassis.waitUntilDone();
@@ -143,9 +146,9 @@ void autonomous() {
     
     /*going to red goal to score preload*/
     // No minSpeed, so the robot fully settles at the pose instead of exiting while still moving
-    chassis.moveToPose(23, 13.7, 90, 1600, {.lead = 0.35,.maxSpeed=70});
+    chassis.moveToPose(23, 14.5, 90, 1500, {.lead = 0.32,.maxSpeed=70});
     chassis.waitUntilDone();
-    return;
+    
     // // Square up to 90 degrees so the push below is straight
     // chassis.turnToHeading(90, 250);
     // chassis.waitUntilDone();
@@ -163,8 +166,7 @@ void autonomous() {
     pros::delay(150);
 
     claw.set_value(true);
-    pros::delay(200);
-    
+    pros::delay(100);
     //backing out of red goal after scoring preload
     chassis.moveToPoint(10, 15, 1500,{.forwards = false,.minSpeed=10});
     chassis.waitUntilDone();
@@ -175,66 +177,75 @@ void autonomous() {
     chassis.waitUntilDone();
     
     // Drive fast to a point about 6" before the pin
-    chassis.moveToPoint(21, 31.3,2000,{.maxSpeed=60,.minSpeed=10});//20,29
+    chassis.moveToPoint(19.45, 32.1,1000,{.maxSpeed=60});//20,29
     chassis.waitUntilDone();
     
-    // Drive toward the first ground pin, slowing down as the distance sensor gets closer
-    grabPin(37,55);
-
-    // Only lift once the pin is gripped
-    slide.move_absolute(3*360, 127);
+    //grabPin(32.5, 50, 500);
     
-    chassis.moveToPoint(25, 39, 700);
+    claw.set_value(false);
+    pros::delay(150);
+    
+    // Drive toward the first ground pin, slowing down as the distance sensor gets closer
+    //grabPin(37,50,1000);
+    
+    // Only lift once the pin is gripped
+    slide.move_absolute(2.5*360, 127);
+    
+    chassis.moveToPoint(26, 34, 700);
 
     //scoring first ground pin
     chassis.turnToHeading(180, 600);
     chassis.waitUntilDone();
 
-    chassis.moveToPose(25.5, 15, 180, 1200);
+    chassis.moveToPoint(26, 20, 800);
     chassis.waitUntilDone();
 
     slide.move_absolute(0, 80);
-    pros::delay(350);
+    pros::delay(300);
     claw.set_value(true);
-    return;
+    
     /*second ground pin*/
-    pros::delay(200);
-    chassis.setPose(25,22.6,chassis.getPose().theta);
+    pros::delay(100);
+    //chassis.setPose(25.5,27.7,chassis.getPose().theta);
     chassis.waitUntilDone();
 
-    chassis.turnToHeading(180, 1000,{.maxSpeed=50});
-    chassis.waitUntilDone();
+    // chassis.turnToHeading(180, 1000,{.maxSpeed=50});
+    // chassis.waitUntilDone();
 
     //heading to second ground pin
-    chassis.moveToPose(30, 40, 180, 1000,{.forwards=false});
-    chassis.waitUntilDone();
-
-    chassis.turnToHeading(133, 500);
-    chassis.waitUntilDone();
-
-    chassis.moveToPose(48.6, 19.5, 133, 700,{.maxSpeed=70, .minSpeed=10});
+    chassis.moveToPose(26, 36, 180, 1000,{.forwards=false});
     chassis.waitUntilDone();
     
-    //grabbing second ground pin
-    grabPin(133, 60, 1500);
-    chassis.moveToPose(58.6, 12, 133, 1000);
+    
+    chassis.turnToHeading(120, 500);
     chassis.waitUntilDone();
+
+    chassis.moveToPoint(44.5, 23.4, 1000,{.maxSpeed=70});
+    chassis.waitUntilDone();
+    
+    //grabPin(133, 55, 500);
+    claw.set_value(false);
+    
+    //grabbing second ground pin
+    //grabPin(120, 60, 1500);
+    chassis.moveToPoint(50, 15, 1000);
+    chassis.waitUntilDone();
+    
+    slide.move_absolute(4*360, 127);
 
     chassis.turnToHeading(270, 1000,{.maxSpeed=50});
     chassis.waitUntilDone();
-
-    slide.move_absolute(5*360, 127);
-    pros::delay(300);
+    
     //going to goal
-    chassis.moveToPose(30, 12, 270, 1500);
+    chassis.moveToPoint(36, 15, 1200);
     chassis.waitUntilDone();
-
-    chassis.setPose(40, 13, chassis.getPose().theta);
-    chassis.waitUntilDone();
+    
+    // chassis.setPose(40, 13, chassis.getPose().theta);
+    // chassis.waitUntilDone();
 
     //scoring second ground pin
-    slide.move_absolute(1*360, 80);
-    pros::delay(700);
+    slide.move_absolute(1*360, 100);
+    pros::delay(400);
     claw.set_value(true);
     pros::delay(100);
     chassis.waitUntilDone();
@@ -244,14 +255,14 @@ void autonomous() {
 
     /*loader first pin*/
     //going towards loader to grab first pin
-    chassis.moveToPose(67, 13, 270, 1700,{.forwards=false});
+    chassis.moveToPoint(67, 15, 1700,{.forwards=false});
     chassis.waitUntilDone();
     
     
     slide.move_absolute(0, 127);
-    chassis.turnToHeading(180, 1000,{.maxSpeed=50});
+    chassis.turnToHeading(180, 700);
     chassis.waitUntilDone();
-
+    return;
     //alligning with loader and grabbing first pin from loader
     chassis.moveToPoint(67, -4, 1300);
     chassis.waitUntilDone();
