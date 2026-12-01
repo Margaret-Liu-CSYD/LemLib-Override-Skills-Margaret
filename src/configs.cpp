@@ -16,7 +16,7 @@ lemlib::Drivetrain drivetrain(&left_motor_group, // left motor group
 // pneumatics
 pros::adi::DigitalOut claw('A');
 //limit swwitch
-pros::adi::DigitalIn limit_switch('B'); 
+pros::adi::DigitalIn limit_switch('H'); 
 // imu
 pros::Imu imu(7);
 pros::Distance distance_sensor(13);

@@ -1,5 +1,6 @@
 #include "main.h"
 #include "configs.h"
+#include "pros/llemu.hpp"
 #include "pros/rtos.hpp"
 #include <cmath>
 /**
@@ -109,31 +110,17 @@ void grabPin(double targetHeading, double targetDist = 60, int timeout = 1500) {
 }
 
 /**
- * Drives the slide down until it hits the limit switch, resets the slide
- * encoder to 0 there, then uses a PID loop to move to target_degrees.
+ * Moves the slide to target_degrees with a PID loop. Does not use the limit
+ * switch or reset the encoder, so the target is measured from wherever the
+ * slide was last zeroed. Blocks until settled or timed out.
  *
- * target_degrees: slide motor position (degrees) to end at, measured from the bottom
- * timeout:        give up on the PID move after this many ms
+ * target_degrees: slide motor position (degrees) to end at
+ * timeout:        give up after this many ms
  */
-void homeSlide(double target_degrees, int timeout = 2000) {
-    // ---- 1. Move down until the limit switch is pressed ----
-    const int homingSpeed = -80;     // negative = down
-    const int homingTimeout = 3000;  // safety: stop if the switch is never hit
-    int start = pros::millis();
-    while (!limit_switch.get_value() && pros::millis() - start < homingTimeout) {
-        slide.move(homingSpeed);
-        pros::delay(10);
-    }
-    slide.brake();
-    pros::delay(50);                 // let the slide settle on the switch
-
-    // ---- 2. Reset the position at the bottom ----
-    slide.tare_position();
-
-    // ---- 3. PID to the target ----
-    const double kP = 0.5;
+void moveSlide(double target_degrees, int timeout = 800) {
+    const double kP = 1.5;
     const double kI = 0.002;
-    const double kD = 2.0;
+    const double kD = 1.0;
     const double integralRange = 50;  // only build integral when within this many degrees
     const double tolerance = 5;       // degrees counted as "there"
     const int settleTime = 100;       // ms it must stay within tolerance
@@ -142,7 +129,7 @@ void homeSlide(double target_degrees, int timeout = 2000) {
     double integral = 0;
     double prevError = target_degrees - slide.get_position();
     int settledSince = -1;
-    start = pros::millis();
+    int start = pros::millis();
     while (pros::millis() - start < timeout) {
         double error = target_degrees - slide.get_position();
 
@@ -173,6 +160,32 @@ void homeSlide(double target_degrees, int timeout = 2000) {
 }
 
 /**
+ * Drives the slide down until it hits the limit switch, resets the slide
+ * encoder to 0 there, then uses a PID loop to move to target_degrees.
+ *
+ * target_degrees: slide motor position (degrees) to end at, measured from the bottom
+ * timeout:        give up on the PID move after this many ms
+ */
+void homeSlide(double target_degrees, int timeout = 2000) {
+    // ---- 1. Move down until the limit switch is pressed ----
+    const int homingSpeed = -50;     // negative = down
+    const int homingTimeout = 3000;  // safety: stop if the switch is never hit
+    int start = pros::millis();
+    while (!limit_switch.get_value() && pros::millis() - start < homingTimeout) {
+        slide.move(homingSpeed);
+        pros::delay(10);
+    }
+    slide.brake();
+    pros::delay(50);                 // let the slide settle on the switch
+
+    // ---- 2. Reset the position at the bottom ----
+    slide.tare_position();
+
+    // ---- 3. PID to the target ----
+    moveSlide(target_degrees, timeout);
+}
+
+/**
  * Runs the user autonomous code. This function will be started in its own task
  * with the default priority and stack size whenever the robot is enabled via
  * the Field Management System or the VEX Competition Switch in the autonomous
@@ -189,9 +202,11 @@ void autonomous() {
     /*toggling*/
     slide.tare_position();
     chassis.setPose(0, 0, 0);
-    slide.move_absolute(1000,127);
-    homeSlide(360);
-    return;
+    //slide.move_absolute(1.25*360,127);
+    // moveSlide(400);
+    // moveSlide(1000);
+    // pros::lcd::print(4,"Motor Pos: %f", slide.get_position());
+    // return;
     //set the current position of the slide to 0
     
     // claw.set_value(true);
@@ -242,6 +257,7 @@ void autonomous() {
 
     claw.set_value(true);
     pros::delay(100);
+    
     //backing out of red goal after scoring preload
     chassis.moveToPoint(10, 15, 1500,{.forwards = false,.minSpeed=10});
     chassis.waitUntilDone();
@@ -250,12 +266,12 @@ void autonomous() {
     // Face the pin. From (0, 15) to (17.4, 42.08) the heading is about 32.7°, not 37.8°
     chassis.turnToHeading(37, 500);
     chassis.waitUntilDone();
-    
+    moveSlide(400);
     // Drive fast to a point about 6" before the pin
     chassis.moveToPoint(19.45, 32.1,1000,{.maxSpeed=60});//20,29
     chassis.waitUntilDone();
     
-    //grabPin(32.5, 50, 500);
+    grabPin(chassis.getPose().theta, 40, 500);
     
     claw.set_value(false);
     pros::delay(150);
@@ -264,7 +280,9 @@ void autonomous() {
     //grabPin(37,50,1000);
     
     // Only lift once the pin is gripped
-    slide.move_absolute(2.5*360, 127);
+    slide.move_absolute(3*360,127);
+    pros::lcd::print(4,"finished");
+    
     
     chassis.moveToPoint(26, 34, 700);
 
@@ -280,11 +298,12 @@ void autonomous() {
     slide.move_absolute(0, 80);
     pros::delay(300);
     claw.set_value(true);
-    
+    return;
     /*second ground pin*/
     pros::delay(100);
     //chassis.setPose(25.5,27.7,chassis.getPose().theta);
     chassis.waitUntilDone();
+    
 
     // chassis.turnToHeading(180, 1000,{.maxSpeed=50});
     // chassis.waitUntilDone();
