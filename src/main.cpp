@@ -90,6 +90,98 @@ void grabPin(double targetHeading, double targetDist = 60, int timeout = 1500) {
 }
 
 /**
+ * Finishes a drive up to a pin using the distance sensor, so the robot stops
+ * targetDist mm from the pin. Call it right after a moveToPoint/moveToPose
+ * aimed at the pin. Runs in the background and returns immediately.
+ *
+ * It watches the sensor while the LemLib motion runs. Once the pin is closer
+ * than engageDist (or the motion ends with the pin in view), it cancels the
+ * motion and drives with a PD loop on the distance: the D term brakes if the
+ * robot is coming in fast, the P term pushes it the rest of the way if it
+ * stopped short, and it backs up a little if it overshot. The heading at
+ * takeover is held. Does nothing if the pin is never seen.
+ *
+ * It drives the motors itself, so call waitUntilAtPin() before the next chassis
+ * move (chassis.waitUntilDone() returns as soon as the motion is cancelled).
+ *
+ * targetDist: distance (mm) from the pin to stop at
+ * engageDist: distance (mm) at which to take over from the LemLib motion
+ * timeout:    give up after this many ms in total
+ */
+static std::atomic<int> pinApproachId{0};       // id of the newest approachPin call
+static std::atomic<bool> pinApproachRunning{false};
+
+void approachPin(double targetDist = 60, double engageDist = 250, int timeout = 2000) {
+    int id = ++pinApproachId;
+    pinApproachRunning = true;
+    pros::Task([=] {
+        const double kP = 0.4;           // speed per mm of distance left
+        const double kD = 2.0;           // per mm/20 ms of closing speed: brakes a fast approach
+        const double maxSpeed = 60;
+        const double tolerance = 10;     // mm counted as "there"
+        const int settleTime = 100;      // ms it must stay within tolerance
+        const int maxSeen = 600;         // readings beyond this (or 0) mean no pin in view
+
+        int start = pros::millis();
+        auto timedOut = [&] { return pros::millis() - start >= timeout; };
+        auto read = [] { return (double)distance_sensor.get(); }; // mm, 9999 if nothing seen
+
+        // 1. Let the LemLib motion drive until the pin is close or the motion ends
+        double d = read();
+        while (pinApproachId == id && !timedOut() && chassis.isInMotion() && !(d > 0 && d < engageDist)) {
+            pros::delay(10);
+            d = read();
+        }
+        if (pinApproachId != id) return;   // a newer approachPin took over
+        if (d <= 0 || d >= maxSeen || timedOut()) {  // pin never seen: leave the motion alone
+            pinApproachRunning = false;
+            return;
+        }
+        chassis.cancelMotion();
+
+        // 2. PD on the distance to stop exactly targetDist away
+        double heading = chassis.getPose().theta;
+        double prevError = d - targetDist;
+        double derivative = 0;
+        int settledSince = -1;
+        while (pinApproachId == id && !timedOut()) {
+            d = read();
+            if (d <= 0 || d >= maxSeen) d = prevError + targetDist; // bad reading: reuse the last one
+
+            double error = d - targetDist;
+            // the sensor updates slower than this loop, so smooth the derivative
+            derivative = 0.5 * derivative + 0.5 * (error - prevError);
+            prevError = error;
+
+            double speed = kP * error + kD * derivative;
+            if (speed > maxSpeed) speed = maxSpeed;
+            if (speed < -maxSpeed) speed = -maxSpeed;
+            double turn = 2.0 * (heading - chassis.getPose().theta); // hold heading
+
+            left_motor_group.move(speed + turn);
+            right_motor_group.move(speed - turn);
+
+            if (std::fabs(error) < tolerance) {
+                if (settledSince < 0) settledSince = pros::millis();
+                else if (pros::millis() - settledSince >= settleTime) break;
+            } else {
+                settledSince = -1;
+            }
+            pros::delay(20);
+        }
+        if (pinApproachId != id) return;
+        left_motor_group.brake();
+        right_motor_group.brake();
+        pinApproachRunning = false;
+    });
+}
+
+// Blocks until the latest approachPin has finished.
+void waitUntilAtPin() {
+    while (pinApproachRunning) pros::delay(10);
+}
+
+/**
  * Moves the slide to target_degrees with a PID loop. Does not use the limit
  * switch or reset the encoder, so the target is measured from wherever the
  * slide was last zeroed. Runs in the background and returns immediately, so
@@ -235,9 +327,10 @@ void autonomous() {
     chassis.waitUntilDone();
 
     // creep up to the pin with the distance sensor and grab it
-    grabPin(chassis.getPose().theta, 42, 500);
-
+    approachPin(43, 250, 800);
+    claw.set_value(false); // close the claw
     pros::delay(50);
+    waitUntilAtPin();
 
     // lift higher now that the pin is gripped
     slide.move_absolute(3*360,127);
