@@ -116,8 +116,8 @@ void approachPin(double targetDist = 60, double engageDist = 250, int timeout = 
     pinApproachRunning = true;
     pros::Task([=] {
         const double kP = 0.4;           // speed per mm of distance left
-        const double kD = 2.0;           // per mm/20 ms of closing speed: brakes a fast approach
-        const double maxSpeed = 60;
+        const double kD = 1.0;           // per mm/20 ms of closing speed: brakes a fast approach
+        const double maxSpeed = 20;
         const double tolerance = 10;     // mm counted as "there"
         const int settleTime = 100;      // ms it must stay within tolerance
         const int maxSeen = 600;         // readings beyond this (or 0) mean no pin in view
@@ -275,10 +275,28 @@ void homeSlide(double target_degrees, int timeout = 2000) {
  */
 void autonomous() {
     slide.tare_position();   // slide starts at the bottom: call that 0
+    int gpSlideCons=380;
+
     chassis.setPose(0, 0, 0);
+     // runs in the background while the robot drives
+
+    //moveSlide(380);
+    // claw.set_value(true);
+    // chassis.moveToPoint(0,6,800);
+    // chassis.waitUntilDone();
+    // pros::delay(400);
+    // claw.set_value(false);
+    // pros::delay(200);
+    // chassis.moveToPoint(0,15,1000);
+    // chassis.waitUntilDone();
+    
+    // pros::delay(200);
+    // moveSlide(100);
+    // chassis.moveToPoint(0,0,800);
+    // return;
 
     /* Hit the toggle twice */
-    slide.move_absolute(500, 127);
+    moveSlide(500);
     // first toggle
     chassis.turnToHeading(-40, 600);
     chassis.waitUntilDone();
@@ -297,7 +315,7 @@ void autonomous() {
 
     /* Score the preload on the red goal */
     // No minSpeed, so the robot fully settles at the pose instead of exiting while still moving
-    chassis.moveToPose(23, 14.5, 90, 1600, {.lead = 0.32,.maxSpeed=70});
+    chassis.moveToPose(24, 14.5, 90, 1600, {.lead = 0.32,.maxSpeed=70});//24,14.5
     chassis.waitUntilDone();
 
     printf("X at goal: %f\n", chassis.getPose().x);
@@ -307,7 +325,7 @@ void autonomous() {
     chassis.waitUntilDone();
 
     // lower the slide and open the claw to drop the preload
-    slide.move_absolute(0, 127);
+    moveSlide(0);
     pros::delay(150);
 
     claw.set_value(true);
@@ -319,21 +337,20 @@ void autonomous() {
 
     /* First ground pin */
     // face the pin
-    chassis.turnToHeading(37, 500);
+    chassis.turnToHeading(30, 500);//37
     chassis.waitUntilDone();
-    moveSlide(380);   // runs in the background while the robot drives
+    moveSlide(gpSlideCons);   // runs in the background while the robot drives
     // drive to a point just short of the pin
-    chassis.moveToPoint(19.0, 31.5,1000,{.maxSpeed=60});
+    chassis.moveToPoint(17.4, 29.6,800,{.maxSpeed=60});
     chassis.waitUntilDone();
-
+    
     // creep up to the pin with the distance sensor and grab it
-    approachPin(43, 250, 800);
-    claw.set_value(false); // close the claw
-    pros::delay(50);
-    waitUntilAtPin();
+    grabPin(chassis.getPose().theta,50);
+    // claw.set_value(false); // close the claw
+    // pros::delay(50);
 
     // lift higher now that the pin is gripped
-    slide.move_absolute(3*360,127);
+    slide.move_absolute(3*360, 127);
     pros::lcd::print(4,"finished");
 
 
@@ -351,78 +368,81 @@ void autonomous() {
     slide.move_absolute(0, 80);
     pros::delay(300);
     claw.set_value(true);
-    return; // auton currently ends here: everything below is skipped
 
     /* Second ground pin */
     pros::delay(100);
-    chassis.waitUntilDone();
 
 
     // head to the second ground pin
-    chassis.moveToPose(26, 36, 180, 900,{.forwards=false});
+    chassis.moveToPoint(26, 34, 900,{.forwards=false});
     chassis.waitUntilDone();
 
-
-    chassis.turnToPoint(43.7, 22.8, 700);
+    moveSlide(gpSlideCons);   // runs in the background while the robot drives
+    chassis.turnToPoint(42.3, 24, 700);
     chassis.waitUntilDone();
 
-    chassis.moveToPoint(43.7, 22.8, 1000,{.maxSpeed=60});
+    chassis.moveToPoint(42.3, 24, 1000,{.maxSpeed=60});//43, 23.9
     chassis.waitUntilDone();
+    
+    // creep up to the second pin with the distance sensor and grab it
+    grabPin(chassis.getPose().theta,50,500);
 
-
-    claw.set_value(false);
-    pros::delay(200);
     // lift only once the pin is gripped
-    slide.move_absolute(2.5*360, 127);
+    //slide.move_absolute(4*360, 127);
 
     chassis.moveToPoint(50, 15, 1000);
     chassis.waitUntilDone();
 
-    slide.move_absolute(4*360, 127);
+    moveSlide(4.5*360);
 
     chassis.turnToHeading(270, 700);
     chassis.waitUntilDone();
 
     // drive to the goal
-    chassis.moveToPoint(36, 15, 1200);
+    chassis.moveToPoint(32, chassis.getPose().y, 1000);
     chassis.waitUntilDone();
 
     printf("X at goal 2.0: %f\n", chassis.getPose().x);
     printf("Y at goal 2.0: %f\n", chassis.getPose().y);
     // score the second ground pin
     slide.move_absolute(1*360, 110);
-    pros::delay(400);
+    pros::delay(200);
     claw.set_value(true);
     pros::delay(100);
-    chassis.waitUntilDone();
+    
 
     // reset odometry against the goal
-    chassis.setPose(36, 15.4, chassis.getPose().theta);
+    chassis.setPose(35, 15, chassis.getPose().theta);
     chassis.waitUntilDone();
 
     // the 15-second auton ends here
 
     /* First loader pin */
     // back up to the loader
-    chassis.moveToPoint(64, 15, 1700,{.forwards=false});
+    chassis.moveToPoint(69, 15, 1100,{.forwards=false});
+    chassis.waitUntilDone();
+    return;
+    chassis.setPose(chassis.getPose().x, chassis.getPose().y, 270);
+    chassis.waitUntilDone();
+    chassis.moveToPoint(65, 15, 500,{.forwards=false});
     chassis.waitUntilDone();
 
-
-    slide.move_absolute(0, 127);
-    chassis.turnToHeading(178, 800);
+    moveSlide(gpSlideCons);
+    chassis.turnToHeading(180, 800);
     chassis.waitUntilDone();
-
+    
     // line up with the loader and grab the pin
-    chassis.moveToPoint(64, -1, 700,{.maxSpeed=90});
+    chassis.moveToPoint(65, 4.5, 700,{.maxSpeed=90});
     chassis.waitUntilDone();
-
+    pros::delay(200);
     claw.set_value(false);
-    pros::delay(400);
+    pros::delay(300);
     slide.move_absolute(0.6*360, 70);
     pros::delay(200);
     // back up in line with the red goal
-    chassis.moveToPoint(64, 15, 800,{.forwards=false});
+    chassis.moveToPoint(65, 15, 800,{.forwards=false});
     chassis.waitUntilDone();
+    return;
 
     slide.move_absolute(5.5*360, 127);
     pros::delay(300);
