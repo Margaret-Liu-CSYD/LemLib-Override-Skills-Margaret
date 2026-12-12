@@ -5,6 +5,7 @@
 #include <atomic>
 #include <cmath>
 
+
 // PROS template callback for the LCD center button (not currently registered).
 void on_center_button() {
 	static bool pressed = false;
@@ -24,6 +25,8 @@ void initialize() {
     printf("hello from the robot!\n");
     pros::lcd::initialize();
     chassis.calibrate(); // calibrate the IMU and tracking wheels
+    claw_motor.set_brake_mode(pros::E_MOTOR_BRAKE_HOLD); // keep gripping the pin
+    claw_motor.tare_position(); // claw starts closed on the preload: call that 0
 
     // Show the robot's position on the brain screen, updated every 100 ms
     pros::Task screen_task([&]() {
@@ -34,6 +37,16 @@ void initialize() {
             pros::delay(100);
         }
     });
+}
+
+// Claw motor positions (degrees from the closed position at startup). TODO tune on the robot.
+const double CLAW_OPEN_DEG = 100;
+const double CLAW_CLOSED_DEG = 0;
+const int CLAW_SPEED = 100;      // red cartridge: max 100 rpm
+
+// Opens (true) or closes (false) the claw. Returns immediately, like the piston did.
+void setClaw(bool open) {
+    claw_motor.move_absolute(open ? CLAW_OPEN_DEG : CLAW_CLOSED_DEG, CLAW_SPEED);
 }
 
 // Runs while the robot is disabled by the field or competition switch.
@@ -53,7 +66,7 @@ void competition_initialize() {}
 void grabPin(double targetHeading, double targetDist = 60, int timeout = 1500) {
     const double kP = 0.4;           // speed per mm of distance left
     const double kD = 1;             // slows the robot if it closes in too fast
-    const double maxSpeed = 25;      // speed when the pin is far away
+    const double maxSpeed = 35;      // speed when the pin is far away
     const double minSpeed = 10;      // lowest speed, so the robot doesn't stall
     const double headingKP = 2.0;    // keeps the robot driving straight
 
@@ -84,8 +97,8 @@ void grabPin(double targetHeading, double targetDist = 60, int timeout = 1500) {
     // Stop the drive before closing the claw so the pin isn't pushed over
     left_motor_group.brake();
     right_motor_group.brake();
-    claw.set_value(false);           // close the claw
-    pros::delay(300);                // let the claw grip
+    claw_motor.move(-127);           // close the claw
+    pros::delay(200);                // let the claw grip  // CHANGED (was: pros::delay(300);)
     slide.move_absolute(2*360, 127); // lift the pin
 }
 
@@ -182,6 +195,93 @@ void waitUntilAtPin() {
 }
 
 /**
+ * Drives up to a pin using the two pin sensors (each aimed just inside one
+ * edge of the pin), steering so both keep seeing it, and stops targetDist mm
+ * away. Blocks until done.
+ *
+ * Steering: a sensor that loses the pin reads far away (or nothing), so the
+ * turn error is left reading - right reading: if the left sensor loses the pin
+ * the error is large and positive and the robot turns right, and vice versa.
+ * Once both see the pin the readings are close and the robot drives straight.
+ *
+ * Driving: PD on the closer reading minus targetDist, so it slows near the pin
+ * and backs up if it overshoots. It drives at half speed while only one sensor
+ * sees the pin, so the turn can catch up before it gets too close.
+ *
+ * Returns true once both sensors see the pin and it is within tolerance of
+ * targetDist. Returns false if neither sensor sees the pin (no way to know
+ * which way to turn) or it times out.
+ *
+ * targetDist: distance (mm) from the pin to stop at
+ * maxSeen:    readings beyond this (or 0) mean that sensor doesn't see the pin
+ * timeout:    give up after this many ms
+ */
+bool centerOnPin(double targetDist = 60, double maxSeen = 600, int timeout = 2000) {
+    const double kP = 0.08;          // turn power per mm of difference
+    const double kI = 0.002;         // pushes through a small leftover difference
+    const double kD = 0.3;           // brakes the turn as the error shrinks fast
+    const double maxTurn = 30;
+    const double integralRange = 50; // only integrate when close, to avoid windup
+    const double driveKP = 0.4;      // speed per mm of distance left (same as approachPin)
+    const double driveKD = 1.0;      // brakes a fast approach
+    const double maxSpeed = 20;
+    const double tolerance = 10;     // mm counted as "there"
+    const int settleTime = 100;      // ms it must stay centered and within tolerance
+
+    auto read = [&](pros::Distance& s) {
+        double d = s.get();          // mm, 9999 if nothing seen
+        return (d <= 0 || d >= maxSeen) ? maxSeen : d;
+    };
+
+    double prevError = 0, integral = 0, derivative = 0;
+    double prevDistError = 0, distDerivative = 0;
+    bool first = true;
+    int settledSince = -1;
+    int start = pros::millis();
+    bool centered = false;
+    while (pros::millis() - start < timeout) {
+        double l = read(left_pin_sensor);
+        double r = read(right_pin_sensor);
+        bool leftSees = l < maxSeen, rightSees = r < maxSeen;
+        if (!leftSees && !rightSees) break;  // pin lost entirely
+
+        double distError = std::fmin(l, r) - targetDist; // a lost sensor reads maxSeen, so min is the one that sees
+        if (leftSees && rightSees && std::fabs(distError) < tolerance) {
+            if (settledSince < 0) settledSince = pros::millis();
+            else if (pros::millis() - settledSince >= settleTime) { centered = true; break; }
+        } else {
+            settledSince = -1;
+        }
+
+        double error = l - r;        // > 0: left lost the pin, turn right
+        if (std::fabs(error) < integralRange) integral += error;
+        else integral = 0;
+        // the sensor updates slower than this loop, so smooth the derivative
+        derivative = first ? 0 : 0.5 * derivative + 0.5 * (error - prevError);
+        distDerivative = first ? 0 : 0.5 * distDerivative + 0.5 * (distError - prevDistError);
+        prevError = error;
+        prevDistError = distError;
+        first = false;
+
+        double turn = kP * error + kI * integral + kD * derivative;
+        if (turn > maxTurn) turn = maxTurn;
+        if (turn < -maxTurn) turn = -maxTurn;
+
+        double speed = driveKP * distError + driveKD * distDerivative;
+        if (speed > maxSpeed) speed = maxSpeed;
+        if (speed < -maxSpeed) speed = -maxSpeed;
+        if (!(leftSees && rightSees)) speed *= 0.5;
+
+        left_motor_group.move(speed + turn);
+        right_motor_group.move(speed - turn);
+        pros::delay(20);
+    }
+    left_motor_group.brake();
+    right_motor_group.brake();
+    return centered;
+}
+
+/**
  * Moves the slide to target_degrees with a PID loop. Does not use the limit
  * switch or reset the encoder, so the target is measured from wherever the
  * slide was last zeroed. Runs in the background and returns immediately, so
@@ -275,28 +375,13 @@ void homeSlide(double target_degrees, int timeout = 2000) {
  */
 void autonomous() {
     slide.tare_position();   // slide starts at the bottom: call that 0
-    int gpSlideCons=380;
-
+    int gpSlideCons=0;
+    claw_motor.set_zero_position(0);
     chassis.setPose(0, 0, 0);
-     // runs in the background while the robot drives
-
-    //moveSlide(380);
-    // claw.set_value(true);
-    // chassis.moveToPoint(0,6,800);
-    // chassis.waitUntilDone();
-    // pros::delay(400);
-    // claw.set_value(false);
-    // pros::delay(200);
-    // chassis.moveToPoint(0,15,1000);
-    // chassis.waitUntilDone();
-    
-    // pros::delay(200);
-    // moveSlide(100);
-    // chassis.moveToPoint(0,0,800);
-    // return;
 
     /* Hit the toggle twice */
     moveSlide(500);
+    claw_motor.move(-127);
     // first toggle
     chassis.turnToHeading(-40, 600);
     chassis.waitUntilDone();
@@ -315,7 +400,7 @@ void autonomous() {
 
     /* Score the preload on the red goal */
     // No minSpeed, so the robot fully settles at the pose instead of exiting while still moving
-    chassis.moveToPose(24, 14.5, 90, 1600, {.lead = 0.32,.maxSpeed=70});//24,14.5
+    chassis.moveToPose(24, 14.5, 90, 1500, {.lead = 0.32,.maxSpeed=70});//24,14.5
     chassis.waitUntilDone();
 
     printf("X at goal: %f\n", chassis.getPose().x);
@@ -325,36 +410,38 @@ void autonomous() {
     chassis.waitUntilDone();
 
     // lower the slide and open the claw to drop the preload
-    moveSlide(0);
-    pros::delay(150);
-
-    claw.set_value(true);
+    slide.move_absolute(0,127);
     pros::delay(100);
 
+    claw_motor.move(127);
+    pros::delay(100);
+    
     // back out of the goal
-    chassis.moveToPoint(10, 15, 1500,{.forwards = false,.minSpeed=10});
+    chassis.moveToPoint(10, 15, 1000,{.forwards = false,.minSpeed=10});
     chassis.waitUntilDone();
-
+    claw_motor.move(0);
     /* First ground pin */
     // face the pin
-    chassis.turnToHeading(30, 500);//37
+    // CHANGED: exit the turn within 3 deg; the moveToPoint below steers onto the pin anyway
+    chassis.turnToPoint(19.1, 30.8, 700);//37  // was: chassis.turnToHeading(30, 500);//37
     chassis.waitUntilDone();
-    moveSlide(gpSlideCons);   // runs in the background while the robot drives
+    moveSlide(gpSlideCons);
+    claw_motor.move(-127);   // runs in the background while the robot drives
     // drive to a point just short of the pin
-    chassis.moveToPoint(17.4, 29.6,800,{.maxSpeed=60});
+    chassis.moveToPoint(19.1, 30.8,800,{.maxSpeed=100,.minSpeed=10});
     chassis.waitUntilDone();
     
-    // creep up to the pin with the distance sensor and grab it
-    grabPin(chassis.getPose().theta,50);
-    // claw.set_value(false); // close the claw
-    // pros::delay(50);
+    grabPin(chassis.getPose().theta,50,800);
+    return;
+    //grabPin(chassis.getPose().theta,50);
 
     // lift higher now that the pin is gripped
     slide.move_absolute(3*360, 127);
     pros::lcd::print(4,"finished");
 
 
-    chassis.moveToPoint(27, 34, 700);
+    // CHANGED: flow into the turn instead of stopping (the turn + point drive after it fix position)
+    chassis.moveToPoint(27, 34, 700, {.minSpeed = 30, .earlyExitRange = 2});  // was: chassis.moveToPoint(27, 34, 700);
 
     // score the first ground pin
     chassis.turnToHeading(180, 600);
@@ -367,33 +454,36 @@ void autonomous() {
 
     slide.move_absolute(0, 80);
     pros::delay(300);
-    claw.set_value(true);
-
+    claw_motor.move(127);           // open the claw
+    
     /* Second ground pin */
     pros::delay(100);
-
+    
 
     // head to the second ground pin
-    chassis.moveToPoint(26, 34, 900,{.forwards=false});
+    // CHANGED: flow the back-up into the turn instead of stopping
+    chassis.moveToPoint(26, 34, 900,{.forwards=false, .minSpeed = 30, .earlyExitRange = 2});  // was: chassis.moveToPoint(26, 34, 900,{.forwards=false});
     chassis.waitUntilDone();
+    claw_motor.move(0); 
 
     moveSlide(gpSlideCons);   // runs in the background while the robot drives
-    chassis.turnToPoint(42.3, 24, 700);
+    claw_motor.move(-127); 
+    // CHANGED: exit the turn within 3 deg; the moveToPoint below steers onto the pin anyway
+    chassis.turnToPoint(42.5, 22.1, 700, {.minSpeed = 10, .earlyExitRange = 3});  // was: chassis.turnToPoint(42.3, 24, 700);
     chassis.waitUntilDone();
 
-    chassis.moveToPoint(42.3, 24, 1000,{.maxSpeed=60});//43, 23.9
+    chassis.moveToPoint(42.5, 22.1, 1000,{.maxSpeed=80});//43, 23.9
     chassis.waitUntilDone();
-    
-    // creep up to the second pin with the distance sensor and grab it
-    grabPin(chassis.getPose().theta,50,500);
+
+    grabPin(chassis.getPose().theta,50,800);
+    return;
 
     // lift only once the pin is gripped
     //slide.move_absolute(4*360, 127);
-
-    chassis.moveToPoint(50, 15, 1000);
+    moveSlide(4.5*360);  // CHANGED: lift while driving (was: moveSlide(4.5*360); after the drive below finished)
+    // CHANGED: flow into the turn instead of stopping (the turn + goal drive after it fix position)
+    chassis.moveToPoint(50, 15, 1000, {.minSpeed = 30, .earlyExitRange = 2});  // was: chassis.moveToPoint(50, 15, 1000);
     chassis.waitUntilDone();
-
-    moveSlide(4.5*360);
 
     chassis.turnToHeading(270, 700);
     chassis.waitUntilDone();
@@ -407,7 +497,7 @@ void autonomous() {
     // score the second ground pin
     slide.move_absolute(1*360, 110);
     pros::delay(200);
-    claw.set_value(true);
+    claw_motor.move(127);           // open the claw
     pros::delay(100);
     
 
@@ -435,7 +525,7 @@ void autonomous() {
     chassis.moveToPoint(65, 4.5, 700,{.maxSpeed=90});
     chassis.waitUntilDone();
     pros::delay(200);
-    claw.set_value(false);
+    setClaw(false);
     pros::delay(300);
     slide.move_absolute(0.6*360, 70);
     pros::delay(200);
@@ -459,7 +549,7 @@ void autonomous() {
     printf("Y at goal 2.1: %f\n", chassis.getPose().y);
     slide.move_absolute(3*360, 100);
     pros::delay(500);
-    claw.set_value(true);
+    setClaw(true);
     pros::delay(100);
     chassis.waitUntilDone();
 
@@ -480,7 +570,7 @@ void autonomous() {
     chassis.moveToPoint(64, 0, 700,{.maxSpeed=90});
     chassis.waitUntilDone();
 
-    claw.set_value(false);
+    setClaw(false);
     pros::delay(400);
     slide.move_absolute(0.6*360, 70);
     pros::delay(200);
@@ -503,7 +593,7 @@ void autonomous() {
     printf("Y at goal 2.2: %f\n", chassis.getPose().y);
     slide.move_absolute(4.5*360, 100);
     pros::delay(400);
-    claw.set_value(true);
+    setClaw(true);
     pros::delay(100);
     chassis.waitUntilDone();
 
@@ -525,7 +615,7 @@ void autonomous() {
     chassis.waitUntilDone();
 
 
-    claw.set_value(false);
+    setClaw(false);
     pros::delay(400);
 
     // back away from the loader
@@ -545,7 +635,7 @@ void autonomous() {
     // score the pin
     slide.move_absolute(0, 80);
     pros::delay(400);
-    claw.set_value(true);
+    setClaw(true);
     pros::delay(200);
     return;
 
@@ -560,7 +650,7 @@ void autonomous() {
     chassis.waitUntilDone();
 
 
-    claw.set_value(false);
+    setClaw(false);
     pros::delay(400);
 
     // back away from the loader
@@ -579,7 +669,7 @@ void autonomous() {
     printf("Y at goal 3.1: %f\n", chassis.getPose().y);
 
     slide.move_absolute(0, 80);
-    claw.set_value(true);
+    setClaw(true);
     pros::delay(200);
 
     /* Fourth loader pin */
@@ -593,7 +683,7 @@ void autonomous() {
     chassis.waitUntilDone();
 
 
-    claw.set_value(false);
+    setClaw(false);
     pros::delay(400);
 
 
@@ -612,7 +702,7 @@ void autonomous() {
     printf("X at goal 3.2: %f\n", chassis.getPose().x);
     printf("Y at goal 3.2: %f\n", chassis.getPose().y);
     slide.move_absolute(1.5, 80);
-    claw.set_value(true);
+    setClaw(true);
     pros::delay(200);
 
     /* Drive to the toggle */
@@ -670,7 +760,7 @@ void opcontrol() {
         }
         if (controller.get_digital_new_press(pros::E_CONTROLLER_DIGITAL_L1)) {
             clawState = !clawState; // each press flips the claw
-            claw.set_value(clawState);
+            setClaw(clawState);
         }
         pros::delay(25);
     }

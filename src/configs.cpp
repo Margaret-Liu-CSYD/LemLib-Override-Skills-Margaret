@@ -1,10 +1,12 @@
 #include "main.h"
+#include "pros/motors.hpp"
 #include "configs.h"
 
 // Motors (negative port = reversed)
 pros::MotorGroup left_motor_group({-10, -8, -9}, pros::MotorGearset::blue);
 pros::MotorGroup right_motor_group({1, 2, 3}, pros::MotorGearset::blue);
 pros::MotorGroup slide({4, -6}, pros::v5::MotorGears::green);
+pros::Motor claw_motor(-12, pros::v5::MotorGears::red); // claw: see setClaw() in main.cpp
 
 // drivetrain settings
 lemlib::Drivetrain drivetrain(&left_motor_group,
@@ -16,12 +18,13 @@ lemlib::Drivetrain drivetrain(&left_motor_group,
 );
 
 // ADI ports
-pros::adi::DigitalOut claw('A');           // claw piston: true = open, false = closed
 pros::adi::DigitalIn limit_switch('H');    // pressed when the slide is at the bottom
 
 // Smart ports
 pros::Imu imu(7);
 pros::Distance distance_sensor(13);        // faces forward, finds pins
+// pros::Distance left_pin_sensor(5);         // TODO set port: aimed at the pin's left edge
+// pros::Distance right_pin_sensor(12);       // TODO set port: aimed at the pin's right edge
 pros::Rotation horizontal_encoder(-15);
 pros::Rotation vertical_encoder(11);
 
