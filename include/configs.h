@@ -7,10 +7,13 @@
 extern pros::MotorGroup left_motor_group;
 extern pros::MotorGroup right_motor_group;
 extern pros::MotorGroup slide;
-extern pros::adi::DigitalOut claw;
+extern pros::Motor claw_motor;
+extern pros::adi::DigitalIn limit_switch;
 extern pros::Distance distance_sensor;
+extern pros::Distance left_pin_sensor;
+extern pros::Distance right_pin_sensor;
 extern lemlib::Chassis chassis;
-
+ // for testing the claw motor
 //other motors
 
 #endif // _PROS_CONFIGS_H_
