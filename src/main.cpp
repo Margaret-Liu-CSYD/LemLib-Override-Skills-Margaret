@@ -7,6 +7,7 @@
 
 
 // PROS template callback for the LCD center button (not currently registered).
+//
 void on_center_button() {
 	static bool pressed = false;
 	pressed = !pressed;
@@ -97,9 +98,9 @@ void grabPin(double targetHeading, double targetDist = 60, int timeout = 1500) {
     // Stop the drive before closing the claw so the pin isn't pushed over
     left_motor_group.brake();
     right_motor_group.brake();
-    claw_motor.move(-127);           // close the claw
-    pros::delay(200);                // let the claw grip  // CHANGED (was: pros::delay(300);)
-    slide.move_absolute(2*360, 127); // lift the pin
+    // //claw_motor.move(-127);           // close the claw
+    // pros::delay(200);                // let the claw grip  // CHANGED (was: pros::delay(300);)
+    // slide.move_absolute(2*360, 127); // lift the pin
 }
 
 /**
@@ -379,6 +380,10 @@ void autonomous() {
     claw_motor.set_zero_position(0);
     chassis.setPose(0, 0, 0);
 
+    // claw_motor.move(-127);
+    // chassis.moveToPoint(0,13.5,1000);
+    // return;
+
     /* Hit the toggle twice */
     moveSlide(500);
     claw_motor.move(-127);
@@ -400,7 +405,7 @@ void autonomous() {
 
     /* Score the preload on the red goal */
     // No minSpeed, so the robot fully settles at the pose instead of exiting while still moving
-    chassis.moveToPose(24, 14.5, 90, 1500, {.lead = 0.32,.maxSpeed=70});//24,14.5
+    chassis.moveToPose(23, 14.8, 90, 1400, {.lead = 0.32,.maxSpeed=70});//24,14.5
     chassis.waitUntilDone();
 
     printf("X at goal: %f\n", chassis.getPose().x);
@@ -417,85 +422,86 @@ void autonomous() {
     pros::delay(100);
     
     // back out of the goal
-    chassis.moveToPoint(10, 15, 1000,{.forwards = false,.minSpeed=10});
+    chassis.moveToPoint(10, 15, 900,{.forwards = false,.minSpeed=20,.earlyExitRange=2});
     chassis.waitUntilDone();
     claw_motor.move(0);
     /* First ground pin */
     // face the pin
     // CHANGED: exit the turn within 3 deg; the moveToPoint below steers onto the pin anyway
-    chassis.turnToPoint(19.1, 30.8, 700);//37  // was: chassis.turnToHeading(30, 500);//37
+    chassis.turnToPoint(17, 29.7, 700);//37  // was: chassis.turnToHeading(30, 500);//37
     chassis.waitUntilDone();
     moveSlide(gpSlideCons);
     claw_motor.move(-127);   // runs in the background while the robot drives
     // drive to a point just short of the pin
-    chassis.moveToPoint(19.1, 30.8,800,{.maxSpeed=100,.minSpeed=10});
+    chassis.moveToPoint(17, 29.7,800,{.maxSpeed=60});
     chassis.waitUntilDone();
     
-    grabPin(chassis.getPose().theta,50,800);
-    return;
+    grabPin(chassis.getPose().theta,50,450);
+    
     //grabPin(chassis.getPose().theta,50);
 
     // lift higher now that the pin is gripped
-    slide.move_absolute(3*360, 127);
+    slide.move_absolute(2.75*360, 127);
     pros::lcd::print(4,"finished");
 
 
     // CHANGED: flow into the turn instead of stopping (the turn + point drive after it fix position)
-    chassis.moveToPoint(27, 34, 700, {.minSpeed = 30, .earlyExitRange = 2});  // was: chassis.moveToPoint(27, 34, 700);
+    chassis.moveToPoint(27, 34, 700, {.minSpeed = 10, .earlyExitRange = 6});  // was: chassis.moveToPoint(27, 34, 700);
 
     // score the first ground pin
     chassis.turnToHeading(180, 600);
     chassis.waitUntilDone();
 
-    chassis.moveToPoint(27, 22, 800);
+    chassis.moveToPoint(27, 22, 900,{.maxSpeed=60});
+    pros::delay(500);
+    slide.move_absolute(360, 100);
     chassis.waitUntilDone();
     printf("X at goal 1: %f\n", chassis.getPose().x);
     printf("Y at goal 1: %f\n", chassis.getPose().y);
-
-    slide.move_absolute(0, 80);
-    pros::delay(300);
     claw_motor.move(127);           // open the claw
     
     /* Second ground pin */
     pros::delay(100);
     
-
     // head to the second ground pin
     // CHANGED: flow the back-up into the turn instead of stopping
-    chassis.moveToPoint(26, 34, 900,{.forwards=false, .minSpeed = 30, .earlyExitRange = 2});  // was: chassis.moveToPoint(26, 34, 900,{.forwards=false});
+    chassis.moveToPoint(27, 31, 900,{.forwards=false});  // straight back: same x as now, so no swerve. was: (35, 29); before that: chassis.moveToPoint(26, 34, 900,{.forwards=false});
     chassis.waitUntilDone();
     claw_motor.move(0); 
-
+    
     moveSlide(gpSlideCons);   // runs in the background while the robot drives
     claw_motor.move(-127); 
     // CHANGED: exit the turn within 3 deg; the moveToPoint below steers onto the pin anyway
-    chassis.turnToPoint(42.5, 22.1, 700, {.minSpeed = 10, .earlyExitRange = 3});  // was: chassis.turnToPoint(42.3, 24, 700);
+    chassis.turnToPoint(41.1, 23.4, 700);  // was: chassis.turnToPoint(42.3, 24, 700);
     chassis.waitUntilDone();
-
-    chassis.moveToPoint(42.5, 22.1, 1000,{.maxSpeed=80});//43, 23.9
+    
+    chassis.moveToPoint(41.1, 23.4, 1000,{.maxSpeed=60});//43, 23.9
     chassis.waitUntilDone();
-
+    
     grabPin(chassis.getPose().theta,50,800);
-    return;
+    
 
     // lift only once the pin is gripped
     //slide.move_absolute(4*360, 127);
-    moveSlide(4.5*360);  // CHANGED: lift while driving (was: moveSlide(4.5*360); after the drive below finished)
+    slide.move_absolute(3.75*360, 127);  // CHANGED: lift while driving (was: moveSlide(4.5*360); after the drive below finished)
+    pros::delay(100);
     // CHANGED: flow into the turn instead of stopping (the turn + goal drive after it fix position)
-    chassis.moveToPoint(50, 15, 1000, {.minSpeed = 30, .earlyExitRange = 2});  // was: chassis.moveToPoint(50, 15, 1000);
+    chassis.moveToPoint(50, 15, 1000);  // was: chassis.moveToPoint(50, 15, 1000);
     chassis.waitUntilDone();
 
     chassis.turnToHeading(270, 700);
     chassis.waitUntilDone();
 
     // drive to the goal
-    chassis.moveToPoint(32, chassis.getPose().y, 1000);
+    chassis.moveToPoint(33.5,15, 1000,{.maxSpeed=60});
+    pros::delay(800);
+    slide.move_absolute(2.5*360, 127);
     chassis.waitUntilDone();
 
     printf("X at goal 2.0: %f\n", chassis.getPose().x);
     printf("Y at goal 2.0: %f\n", chassis.getPose().y);
     // score the second ground pin
-    slide.move_absolute(1*360, 110);
+    
     pros::delay(200);
     claw_motor.move(127);           // open the claw
     pros::delay(100);
@@ -509,98 +515,252 @@ void autonomous() {
 
     /* First loader pin */
     // back up to the loader
-    chassis.moveToPoint(69, 15, 1100,{.forwards=false});
+    chassis.moveToPoint(72, 15, 1200,{.forwards=false,.maxSpeed=60,.minSpeed=20});
     chassis.waitUntilDone();
-    return;
+    claw_motor.move(0); 
+    
     chassis.setPose(chassis.getPose().x, chassis.getPose().y, 270);
+    
     chassis.waitUntilDone();
-    chassis.moveToPoint(65, 15, 500,{.forwards=false});
+    chassis.moveToPoint(64.5, 15, 500,{.forwards=false});
     chassis.waitUntilDone();
 
     moveSlide(gpSlideCons);
-    chassis.turnToHeading(180, 800);
+    chassis.turnToHeading(180, 700,{.minSpeed=10,.earlyExitRange=3});
     chassis.waitUntilDone();
     
+    claw_motor.move(-127);   
     // line up with the loader and grab the pin
-    chassis.moveToPoint(65, 4.5, 700,{.maxSpeed=90});
+    chassis.moveToPoint(64.5, 4, 700,{.maxSpeed=80});
     chassis.waitUntilDone();
-    pros::delay(200);
-    setClaw(false);
-    pros::delay(300);
-    slide.move_absolute(0.6*360, 70);
-    pros::delay(200);
-    // back up in line with the red goal
-    chassis.moveToPoint(65, 15, 800,{.forwards=false});
-    chassis.waitUntilDone();
-    return;
+    
 
-    slide.move_absolute(5.5*360, 127);
-    pros::delay(300);
+    // back up in line with the red goal
+    chassis.moveToPoint(64.5, 16, 700,{.forwards=false}); 
+    pros::delay(500);
+    slide.move_absolute(5.2*360, 127);
+    chassis.waitUntilDone();
+    pros::delay(200);
+    
 
     // face the red goal
-    chassis.turnToHeading(270, 1000,{.maxSpeed=50});
+    chassis.turnToHeading(270, 700,{.minSpeed=10,.earlyExitRange=3});
     chassis.waitUntilDone();
+    
 
     // drive to the goal and score
-    chassis.moveToPoint(35, 15, 1400,{.maxSpeed=60});
+    chassis.moveToPoint(33, 16, 1500,{.maxSpeed=50});
+    pros::delay(1200);
+    slide.move_absolute(4*360, 100);
     chassis.waitUntilDone();
 
     printf("X at goal 2.1: %f\n", chassis.getPose().x);
     printf("Y at goal 2.1: %f\n", chassis.getPose().y);
-    slide.move_absolute(3*360, 100);
-    pros::delay(500);
-    setClaw(true);
-    pros::delay(100);
+    
+    pros::delay(200);
+    claw_motor.move(127);           // open the claw
+    
+
+    chassis.setPose(35, 15, chassis.getPose().theta);
     chassis.waitUntilDone();
 
-    chassis.setPose(36, 15.4, chassis.getPose().theta);
-    chassis.waitUntilDone();
 
     /* Second loader pin */
     // back up to the loader
-    chassis.moveToPoint(64, 15, 1700,{.forwards=false});
+    chassis.moveToPoint(72, 15, 1200,{.forwards=false,.maxSpeed=60,.minSpeed=20});
+    chassis.waitUntilDone();
+    claw_motor.move(0); 
+    
+    chassis.setPose(chassis.getPose().x, chassis.getPose().y, 270);
+    
+    chassis.waitUntilDone();
+    chassis.moveToPoint(64.5, 15, 500,{.forwards=false});
     chassis.waitUntilDone();
 
-
-    slide.move_absolute(0, 127);
-    chassis.turnToHeading(178, 800);
+    moveSlide(gpSlideCons);
+    chassis.turnToHeading(180, 700,{.minSpeed=10,.earlyExitRange=3});
     chassis.waitUntilDone();
-
+    
+    claw_motor.move(-127);   
     // line up with the loader and grab the pin
-    chassis.moveToPoint(64, 0, 700,{.maxSpeed=90});
+    chassis.moveToPoint(64.5, 4, 700,{.maxSpeed=80});
     chassis.waitUntilDone();
+    
 
-    setClaw(false);
-    pros::delay(400);
-    slide.move_absolute(0.6*360, 70);
-    pros::delay(200);
     // back up in line with the red goal
-    chassis.moveToPoint(64, 15, 900,{.forwards=false});
+    chassis.moveToPoint(64.5, 15.5, 700,{.forwards=false}); 
+    
+    pros::delay(500);
+    slide.move_absolute(6.2*360, 127);
     chassis.waitUntilDone();
-
-    slide.move_absolute(6.5*360, 127);
-    pros::delay(400);
-
+    pros::delay(600);
     // face the red goal
-    chassis.turnToHeading(270, 1000,{.maxSpeed=50});
+    chassis.turnToHeading(270, 700,{.minSpeed=10,.earlyExitRange=3});
     chassis.waitUntilDone();
+    
 
     // drive to the goal and score
-    chassis.moveToPoint(35, 15.5, 1400,{.maxSpeed=60});
+    chassis.moveToPoint(33, 15.5, 1500,{.maxSpeed=50});
+    pros::delay(1400);
+    slide.move_absolute(4*360, 100);
     chassis.waitUntilDone();
 
-    printf("X at goal 2.2: %f\n", chassis.getPose().x);
-    printf("Y at goal 2.2: %f\n", chassis.getPose().y);
-    slide.move_absolute(4.5*360, 100);
-    pros::delay(400);
-    setClaw(true);
-    pros::delay(100);
+    printf("X at goal 2.1: %f\n", chassis.getPose().x);
+    printf("Y at goal 2.1: %f\n", chassis.getPose().y);
+    
+    pros::delay(200);
+    claw_motor.move(127); 
+    
+
+    /*singular Pin*/
+    chassis.setPose(35, 15, chassis.getPose().theta);
     chassis.waitUntilDone();
+
+    // back up to the loader
+    chassis.moveToPoint(72, 15, 1200,{.forwards=false,.maxSpeed=60,.minSpeed=20});
+    chassis.waitUntilDone();
+    claw_motor.move(0); 
+    
+    chassis.setPose(chassis.getPose().x, chassis.getPose().y, 270);
+    
+    chassis.waitUntilDone();
+    chassis.moveToPoint(64.5, 15, 500,{.forwards=false});
+    chassis.waitUntilDone();
+
+    moveSlide(gpSlideCons);
+    chassis.turnToHeading(180, 700,{.minSpeed=10,.earlyExitRange=3});
+    chassis.waitUntilDone();
+    
+    claw_motor.move(-127);   
+    // line up with the loader and grab the pin
+    chassis.moveToPoint(64.5, 4, 1500,{.maxSpeed=30});
+    chassis.waitUntilDone();
+    pros::delay(500);
+    slide.move_absolute(200, 127);
+
+    // back up in line with the other red goal
+    chassis.moveToPoint(51, 15, 1000,{.forwards=false}); 
+    chassis.waitUntilDone();
+
+    slide.move_absolute(500,127);
+
+    chassis.turnToHeading(0, 700);
+    chassis.waitUntilDone();
+
+    chassis.moveToPoint(51, 35, 1000); 
+    pros::delay(800);
+    slide.move_absolute(0, 90);
+    chassis.waitUntilDone();
+    pros::delay(500);
+    claw_motor.move(127);           // open the claw
+    pros::delay(200);
+
+    /*third loader pin*/
+    // back up in line loader
+    chassis.moveToPoint(64.5, 20, 1000,{.forwards=false,.maxSpeed=60}); 
+    claw_motor.move(0); 
+    chassis.waitUntilDone();
+    
+
+    chassis.turnToHeading(180, 700);
+    chassis.waitUntilDone();
+
+    chassis.moveToPoint(64.5, 3.5, 1000,{.maxSpeed=60});
+    claw_motor.move(-127); 
+    chassis.waitUntilDone();
+
+    chassis.moveToPoint(64.5, 10, 500,{.maxSpeed=80});
+    chassis.waitUntilDone();
+
+    slide.move_absolute(2.75*360,127);
+    // back up in line with the other red goal
+    chassis.moveToPoint(51, 15, 1000,{.forwards=false}); 
+    chassis.waitUntilDone();
+
+
+    chassis.turnToHeading(0, 700);
+    chassis.waitUntilDone();
+
+    chassis.moveToPoint(51, 35, 1000); 
+    pros::delay(800);
+    slide.move_absolute(0, 90);
+    chassis.waitUntilDone();
+    pros::delay(200);
+
+    claw_motor.move(127);           // open the claw
+    pros::delay(200);
+
+    /*fourth loader pin*/
+    // back up in line loader
+    chassis.moveToPoint(64.5, 20, 1000,{.forwards=false,.maxSpeed=60}); 
+    claw_motor.move(0); 
+    chassis.waitUntilDone();
+    
+
+    chassis.turnToHeading(180, 700);
+    chassis.waitUntilDone();
+
+    chassis.moveToPoint(64.5, 3.5, 1000,{.maxSpeed=60});
+    claw_motor.move(-127); 
+    chassis.waitUntilDone();
+
+    chassis.moveToPoint(64.5, 10, 500,{.maxSpeed=80});
+    chassis.waitUntilDone();
+
+    slide.move_absolute(3.75*360,127);
+    // back up in line with the other red goal
+    chassis.moveToPoint(51, 15, 1000,{.forwards=false}); 
+    chassis.waitUntilDone();
+
+    
+
+    chassis.turnToHeading(0, 700);
+    chassis.waitUntilDone();
+
+    chassis.moveToPoint(51, 35, 1000); 
+    pros::delay(700);
+    slide.move_absolute(0, 90);
+    chassis.waitUntilDone();
+    pros::delay(800);
+    claw_motor.move(127);           // open the claw
+    pros::delay(200);
+
+    
+
+    /* Drive to the toggle */
+    chassis.swingToHeading(150, DriveSide::LEFT, 1000);
+    chassis.waitUntilDone();
+
+    chassis.moveToPoint(34, 56, 1000,{.forwards=false,.minSpeed=20,.earlyExitRange=6});
+    chassis.waitUntilDone();
+
+    // hit the toggle back and forth
+    chassis.turnToHeading(270, 600);
+    chassis.waitUntilDone();
+
+    chassis.moveToPoint(62, chassis.getPose().y, 500,{.forwards=false,.minSpeed=20});
+    chassis.waitUntilDone();
+
+    chassis.moveToPoint(80, chassis.getPose().y, 500,{.forwards=false});
+    chassis.waitUntilDone();
+
+    chassis.moveToPoint(62, chassis.getPose().y, 500);
+    chassis.waitUntilDone();
+
+    chassis.moveToPoint(80, chassis.getPose().y, 500,{.forwards=false});
+    chassis.waitUntilDone();
+
+    chassis.moveToPoint(0, chassis.getPose().y, 700,{.minSpeed=90});
+    chassis.waitUntilDone();
+    return;
+    //ENDD
+
+
 
     chassis.setPose(36, 15.4, chassis.getPose().theta);
     chassis.waitUntilDone();
 
-    /* Single loader pin for the second goal */
+    /*  loader pin for the second goal */
     // back up to the loader
     chassis.moveToPose(64, 13, 270, 1500,{.forwards=false});
     chassis.waitUntilDone();
@@ -706,27 +866,27 @@ void autonomous() {
     pros::delay(200);
 
     /* Drive to the toggle */
-    chassis.swingToHeading(150, DriveSide::LEFT, 1000);
+    chassis.swingToHeading(150, DriveSide::LEFT, 800);
     chassis.waitUntilDone();
 
 
-    chassis.moveToPoint(34, 66, 2000,{.forwards=false});
+    chassis.moveToPoint(34, 60, 1000,{.forwards=false});
     chassis.waitUntilDone();
 
     // hit the toggle back and forth
     chassis.turnToHeading(270, 700);
     chassis.waitUntilDone();
 
-    chassis.moveToPoint(50, chassis.getPose().y, 2000,{.forwards=false,.minSpeed=20});
+    chassis.moveToPoint(63, chassis.getPose().y, 8000,{.forwards=false,.minSpeed=10});
     chassis.waitUntilDone();
 
-    chassis.moveToPoint(80, chassis.getPose().y, 1000,{.forwards=false});
+    chassis.moveToPoint(80, chassis.getPose().y, 400,{.forwards=false});
     chassis.waitUntilDone();
 
-    chassis.moveToPoint(50, chassis.getPose().y, 700);
+    chassis.moveToPoint(63, chassis.getPose().y, 500);
     chassis.waitUntilDone();
 
-    chassis.moveToPoint(80, chassis.getPose().y, 1000,{.forwards=false});
+    chassis.moveToPoint(80, chassis.getPose().y, 400,{.forwards=false});
     chassis.waitUntilDone();
 
     chassis.moveToPoint(0, chassis.getPose().y, 700,{.minSpeed=90});
